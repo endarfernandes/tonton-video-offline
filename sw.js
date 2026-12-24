@@ -1,7 +1,7 @@
 /* Tonton Video Offline — cangkang halaman offline.
    Hanya menyimpan halaman player-nya sendiri. Video pengguna tetap
    di IndexedDB browser HP dan tidak pernah masuk cache ini. */
-var CACHE = "tonton-video-offline-shell-v1";
+var CACHE = "tonton-video-offline-shell-v2";
 
 self.addEventListener("install", function (event) {
   event.waitUntil(

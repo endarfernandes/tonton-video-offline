@@ -267,6 +267,23 @@
 
     <div id="status" class="status info" role="status" aria-live="polite" hidden></div>
 
+    <div id="cors-fallback" class="notice amber" hidden>
+      <b>Di halaman videonya ada tombol Download?</b>
+      Pakai tombol itu: tombol Download di situs asal bekerja karena browser mengambil file
+      langsung dari situs tersebut, sedangkan halaman player ini dilarang mengambil file dari
+      server lain tanpa izin server itu (CORS). Caranya:
+      <ol style="margin:8px 0 12px;padding-left:20px">
+        <li>Ketuk <b>Buka halaman video</b> di bawah, lalu ketuk tombol <b>Download</b> di sana dan tunggu sampai selesai.</li>
+        <li>Kembali ke halaman ini, ketuk <b>Sudah terunduh, pilih file-nya</b>, lalu pilih video yang baru terunduh.</li>
+        <li>Video tersalin ke cache offline. Sesudah itu file di folder Download boleh dihapus supaya tidak dobel.</li>
+      </ol>
+      <div style="display:flex;flex-wrap:wrap;gap:10px">
+        <a class="btn primary small" id="btn-open-source" href="#" target="_blank" rel="noopener" style="width:auto">Buka halaman video</a>
+        <button type="button" class="btn ghost small" id="btn-goto-file">Sudah terunduh, pilih file-nya</button>
+      </div>
+      <p style="margin:10px 0 0;font-size:.88rem">Atau kirim link videonya ke Muse di chat, nanti Muse cek dan bantu pindahkan videonya, minimal 480p bila sumbernya mendukung.</p>
+    </div>
+
     <div class="notice amber">
       <b>Perlu dipindah ke Google Drive? Tidak wajib.</b>
       Video yang tersimpan di cache browser ini sudah bisa ditonton offline tanpa Drive dan tanpa login apa pun.
@@ -370,7 +387,7 @@
    "player-panel","player","player-title","player-meta","player-close",
    "tab-link","tab-file","pane-link","pane-file","input-url","input-title","btn-download",
    "input-file","progress-wrap","progress-bar","progress-fill","progress-text","btn-cancel",
-   "status","btn-paste","btn-enable-storage","btn-export-player","storage-warning-title","collection-total","btn-delete-all","delete-all-confirm","btn-delete-all-yes","btn-delete-all-no",
+   "status","cors-fallback","btn-open-source","btn-goto-file","btn-paste","btn-enable-storage","btn-export-player","storage-warning-title","collection-total","btn-delete-all","delete-all-confirm","btn-delete-all-yes","btn-delete-all-no",
    "search-row","input-search","list-loading","empty-state","cards","no-result"
   ].forEach(function(id){ els[id] = document.getElementById(id); });
 
@@ -405,7 +422,14 @@
     els["status"].className = "status " + kind;
     els["status"].textContent = msg;
   }
-  function hideStatus(){ els["status"].hidden = true; }
+  function hideStatus(){
+    els["status"].hidden = true;
+    if (els["cors-fallback"]) els["cors-fallback"].hidden = true;
+  }
+  if (els["btn-goto-file"]) els["btn-goto-file"].addEventListener("click", function(){
+    selectTab("file");
+    els["input-file"].focus();
+  });
   function setBusy(on){
     busy = on;
     els["btn-download"].disabled = on;
@@ -815,6 +839,10 @@
           showStatus("info", "Unduhan dibatalkan. Tidak ada yang disimpan.");
         } else if (err instanceof TypeError) {
           showStatus("err", "Unduhan ditolak browser — biasanya karena server video tidak mengizinkan pengambilan dari halaman lain (CORS), atau koneksi terputus. Coba link file .mp4/.webm dari server lain, atau unduh dulu file-nya lalu pakai tab “Dari File di HP”.");
+          if (els["cors-fallback"]) {
+            els["btn-open-source"].href = u.href;
+            els["cors-fallback"].hidden = false;
+          }
         } else {
           showStatus("err", "Gagal menyimpan: " + friendlyError(err));
         }
