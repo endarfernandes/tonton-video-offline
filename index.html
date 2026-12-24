@@ -163,10 +163,46 @@
   .collection-total{color:var(--muted);font-size:.94rem;margin:8px 0 0}
   .collection-total b{color:var(--ink)}
   @media (prefers-reduced-motion: reduce){ .progress-fill{transition:none} }
+
+  /* ---------- Login private (seperti Gudang PKS) ---------- */
+  body.locked main.wrap{display:none}
+  #login-gate{display:none;min-height:100dvh;align-items:center;justify-content:center;padding:20px 16px}
+  body.locked #login-gate{display:flex}
+  .login-card{background:var(--surface);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);
+    padding:30px 24px;max-width:420px;width:100%;text-align:center}
+  .login-card .lock{width:72px;height:72px;margin:0 auto 16px;border-radius:50%;background:var(--accent-soft);
+    color:var(--accent);display:flex;align-items:center;justify-content:center}
+  .login-card h1{margin:0 0 8px;font-size:1.45rem;line-height:1.2}
+  .login-card p{margin:0 0 18px;color:var(--muted);font-size:.95rem}
+  .login-card .btn{width:100%}
+  .login-note{margin:16px 0 0 !important;font-size:.86rem !important}
+  #login-error{display:none;background:var(--danger-soft);border:1px solid var(--danger);border-radius:12px;
+    padding:11px 13px;font-size:.92rem;margin:0 0 14px;text-align:left}
+  #login-error.show{display:block}
+  .account-bar{display:flex;align-items:center;gap:10px;margin:0 0 14px;color:var(--muted);font-size:.9rem}
+  .account-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .account-bar .btn{min-height:40px;padding:7px 13px;font-size:.88rem}
 </style>
 </head>
-<body>
+<body class="locked">
+<section id="login-gate" aria-labelledby="login-title">
+  <div class="login-card">
+    <div class="lock" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </div>
+    <h1 id="login-title">Tonton Video Offline — Private</h1>
+    <p>Halaman ini hanya untuk pemiliknya. Masuk dengan akun GitHub pemilik untuk membuka player.</p>
+    <p id="login-error" role="alert"></p>
+    <a class="btn primary big" id="btn-login-github" href="#">Login dengan GitHub</a>
+    <p class="login-note">Login sekali saat ada sinyal. Sesudah itu player langsung terbuka di HP ini, juga tanpa sinyal.
+    Video yang disimpan tetap hanya ada di cache browser HP ini, tidak diunggah ke mana pun.</p>
+  </div>
+</section>
 <main class="wrap">
+  <div class="account-bar" id="account-bar" hidden>
+    <span id="account-label">Akun pemilik terhubung</span>
+    <button type="button" class="btn ghost" id="btn-logout">Keluar di HP ini</button>
+  </div>
 
   <div id="storage-warning" class="notice amber" hidden style="margin:0 0 18px">
     <b id="storage-warning-title">Penyimpanan permanen diblokir di sesi ini.</b>
@@ -929,6 +965,212 @@
   updatePersistStat();
   openDb().then(useIndexedDb).catch(useMemoryMode);
 })();
+</script>
+<script>
+/* ---------- Login private seperti Gudang PKS ----------
+   Login GitHub lewat Supabase Auth yang sama dengan Gudang PKS.
+   Pendaftaran akun baru dan login email di proyek itu sudah dimatikan,
+   dan halaman ini hanya membuka player untuk akun pemilik.
+   Sesi disimpan di HP ini supaya player tetap terbuka tanpa sinyal.
+   Video tidak pernah diunggah; video hanya ada di cache browser HP ini. */
+(function(){
+  "use strict";
+  var SUPABASE_URL = "https://gvvqxymkkvlixmzpmoyb.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_MHlJ49WvfyknWBCS_KaJmw_OkDgM3AT";
+  var OWNER_EMAIL = "endar.fernandes@gmail.com";
+  var OWNER_GITHUB = "endarfernandes";
+  var SESSION_KEY = "tonton_video_offline_session_v1";
+
+  var gate = document.getElementById("login-gate");
+  var loginBtn = document.getElementById("btn-login-github");
+  var errorEl = document.getElementById("login-error");
+  var accountBar = document.getElementById("account-bar");
+  var accountLabel = document.getElementById("account-label");
+  var logoutBtn = document.getElementById("btn-logout");
+
+  /* File lokal yang sudah ada di HP pemilik tidak perlu gerbang login:
+     gerbang ini untuk halaman yang dibuka lewat alamat web. */
+  var hosted = location.protocol === "https:" || location.protocol === "http:";
+  if (!hosted) {
+    document.body.classList.remove("locked");
+    if (gate) gate.remove();
+    return;
+  }
+
+  function loginUrl(){
+    var here = String(location.href || "").split("#")[0];
+    return SUPABASE_URL + "/auth/v1/authorize?provider=github&redirect_to=" + encodeURIComponent(here);
+  }
+  if (loginBtn) loginBtn.href = loginUrl();
+
+  function showError(message){
+    document.body.classList.add("locked");
+    if (errorEl) {
+      errorEl.textContent = message || "";
+      errorEl.classList.toggle("show", !!message);
+    }
+    if (loginBtn) loginBtn.href = loginUrl();
+  }
+  function isOwner(user){
+    if (!user) return false;
+    if (user.email && String(user.email).toLowerCase() === OWNER_EMAIL) return true;
+    var meta = user.user_metadata || {};
+    var name = String(meta.user_name || meta.preferred_username || "").toLowerCase();
+    return name === OWNER_GITHUB;
+  }
+  function storeSession(session){
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch(e){}
+  }
+  function loadSession(){
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (s && s.access_token && isOwner(s.user)) return s;
+    } catch(e){}
+    return null;
+  }
+  function unlock(user){
+    document.body.classList.remove("locked");
+    if (errorEl) { errorEl.textContent = ""; errorEl.classList.remove("show"); }
+    if (accountBar) accountBar.hidden = false;
+    if (accountLabel) {
+      var meta = (user && user.user_metadata) || {};
+      var name = meta.user_name || meta.preferred_username || (user && user.email) || OWNER_GITHUB;
+      accountLabel.textContent = "Login sebagai " + name + " (pemilik)";
+    }
+  }
+  function cleanHash(){
+    try { history.replaceState(null, "", location.pathname + location.search); }
+    catch(e){ try { location.hash = ""; } catch(e2){} }
+  }
+  function fetchJson(url, opts){
+    return fetch(url, opts || {}).then(function(res){
+      return res.text().then(function(text){
+        var data = null;
+        if (text) { try { data = JSON.parse(text); } catch(e){ data = null; } }
+        return { ok: res.ok, status: res.status, data: data };
+      });
+    });
+  }
+  function getUser(accessToken){
+    return fetchJson(SUPABASE_URL + "/auth/v1/user", {
+      method: "GET",
+      headers: { "apikey": SUPABASE_KEY, "Authorization": "Bearer " + accessToken }
+    });
+  }
+  function sessionFrom(data, user){
+    var expiresAt = data && data.expires_at ? Number(data.expires_at) * 1000
+      : Date.now() + (Number(data && data.expires_in) || 3600) * 1000;
+    return {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || null,
+      expires_at: expiresAt,
+      user: user || data.user || null
+    };
+  }
+  function refresh(session){
+    if (!session.refresh_token) return Promise.reject(new Error("no-refresh"));
+    return fetchJson(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { "apikey": SUPABASE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    }).then(function(res){
+      if (!res.ok) {
+        var err = new Error("refresh-failed"); err.status = res.status; throw err;
+      }
+      var user = res.data.user || session.user;
+      if (!isOwner(user)) {
+        var err2 = new Error("not-owner"); err2.status = 403; throw err2;
+      }
+      var next = sessionFrom(res.data, user);
+      if (!next.refresh_token) next.refresh_token = session.refresh_token;
+      storeSession(next);
+      return next;
+    });
+  }
+
+  if (logoutBtn) logoutBtn.addEventListener("click", function(){
+    storeSession(null);
+    if (accountBar) accountBar.hidden = true;
+    showError("Kamu sudah keluar di HP ini. Video di cache HP ini tidak ikut terhapus.");
+  });
+
+  /* Kembali dari login GitHub: token ada di hash URL. */
+  var hash = String(location.hash || "").replace(/^#/, "");
+  var params = {};
+  hash.split("&").forEach(function(pair){
+    if (!pair) return;
+    var idx = pair.indexOf("=");
+    var k = idx === -1 ? pair : pair.slice(0, idx);
+    var v = idx === -1 ? "" : pair.slice(idx + 1);
+    try { params[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, " ")); }
+    catch(e){ params[k] = v; }
+  });
+
+  if (params.error || params.error_description) {
+    cleanHash();
+    showError("Login belum berhasil: " + (params.error_description || params.error) +
+      ". Coba lagi saat ada sinyal.");
+    return;
+  }
+
+  if (params.access_token) {
+    showError("Memeriksa akun GitHub kamu…");
+    getUser(params.access_token).then(function(res){
+      cleanHash();
+      if (!res.ok || !isOwner(res.data)) {
+        storeSession(null);
+        showError("Akun GitHub ini bukan pemilik halaman ini, jadi player tidak dibuka.");
+        return;
+      }
+      var session = sessionFrom(params, res.data);
+      storeSession(session);
+      unlock(res.data);
+    }).catch(function(){
+      cleanHash();
+      showError("Tidak bisa memeriksa akun sekarang. Periksa sinyal, lalu coba login lagi.");
+    });
+    return;
+  }
+
+  /* Sudah pernah login di HP ini: langsung terbuka, juga tanpa sinyal. */
+  var stored = loadSession();
+  if (stored) {
+    unlock(stored.user);
+    if (navigator.onLine !== false) {
+      var soon = !stored.expires_at || (stored.expires_at - Date.now() < 60000);
+      var check = soon ? refresh(stored) : getUser(stored.access_token).then(function(res){
+        if (!res.ok) { var err = new Error("check-failed"); err.status = res.status; throw err; }
+        if (!isOwner(res.data)) { var err2 = new Error("not-owner"); err2.status = 403; throw err2; }
+        return stored;
+      });
+      check.catch(function(err){
+        /* Sinyal putus bukan alasan mengunci video yang sudah di HP ini.
+           Hanya penolakan jelas dari server yang mengunci lagi. */
+        if (err && (err.status === 401 || err.status === 403)) {
+          storeSession(null);
+          if (accountBar) accountBar.hidden = true;
+          showError("Sesi login berakhir. Login lagi dengan akun GitHub pemilik saat ada sinyal.");
+        }
+      });
+    }
+    return;
+  }
+
+  showError("");
+})();
+
+/* Simpan cangkang halaman supaya alamat ini tetap bisa dibuka tanpa sinyal
+   setelah pernah dibuka sekali saat online. Video tetap di IndexedDB. */
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  window.addEventListener("load", function(){
+    navigator.serviceWorker.register("sw.js").catch(function(){});
+  });
+}
 </script>
 </body>
 </html>
